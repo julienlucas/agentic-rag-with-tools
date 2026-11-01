@@ -519,10 +519,10 @@ class FinanceBenchJudge:
 
     def _get_llm(self):
         if self.llm is None:
-            from backend.llm.bedrock import chat_model
+            from backend.llm.models import judge_llm
             # Le juge raisonne avant de répondre, et ce raisonnement compte dans max_tokens :
             # à 250, il épuisait le budget avant d'écrire le verdict.
-            self.llm = chat_model(self.model, max_tokens=2000, region=settings.EVAL_JUDGE_REGION)
+            self.llm = judge_llm(max_tokens=2000)
         return self.llm
 
     @staticmethod
@@ -742,7 +742,7 @@ class AnswerRelevancy:
     def _get_llm(self):
         if self.llm is None:
             from backend.llm.bedrock import chat_model
-            # Métrique d'éval : sur un Mistral de Bedrock, comme le juge (voir settings).
+            # Métrique d'éval : sur un Mistral de Bedrock (voir settings).
             self.llm = chat_model(settings.EVAL_RELEVANCY_MODEL_ID, max_tokens=300,
                                   region=settings.EVAL_RELEVANCY_REGION)
         return self.llm

@@ -149,10 +149,12 @@ uv run python backend/evals/experiment.py --mode both --dataset "agentic-rag · 
 Un fichier `.env` à la racine du projet :
 
 ```bash
-MODEL_PROVIDER=bedrock  # Claude, embeddings, rerank (Cohere 3.5 à Francfort) et juges sur Bedrock
-AWS_ACCESS_KEY_ID=...
+MODEL_PROVIDER=direct   # Claude par l'API Anthropic, embeddings et rerank par l'API Cohere
+ANTHROPIC_API_KEY=...
+COHERE_API_KEY=...
+MISTRALAI_API_KEY=...   # juge, et OCR (--source ocr ou --fill ocr)
+AWS_ACCESS_KEY_ID=...   # answer relevancy (Ministral 3 14B sur Bedrock)
 AWS_SECRET_ACCESS_KEY=...
-MISTRALAI_API_KEY=...   # seulement pour --source ocr ou --fill ocr
 LANGSMITH_API_KEY=...   # optionnel
 ```
 
@@ -223,15 +225,16 @@ uv run python backend/evals/financebench/prepare.py   # assemble et construit l'
 
 ### Protocole FinanceBench (comparable au chiffre public de Mistral)
 
-Chaque réponse reçoit un verdict ternaire d'un juge LLM, Qwen3 235B sur Bedrock à Francfort
-(`EVAL_JUDGE_MODEL_ID`, `EVAL_JUDGE_REGION`) : hors famille Claude, il ne note donc pas sa
+Chaque réponse reçoit un verdict ternaire d'un juge LLM, Mistral Large 4 par l'API Mistral
+(`EVAL_JUDGE_MODEL_ID`) : hors famille Claude, il ne note donc pas sa
 propre famille. Il est calibré sur annotation humaine (voir « Calibrer le juge » ci-dessous).
 Son prompt suit le protocole FinanceBench : même information que la référence, à la
 formulation, à l'unité et à l'arrondi près.
 
 Historique du juge, dont les verdicts ne se comparent pas d'un juge à l'autre :
 `mistral-large-latest` (API Mistral) jusqu'au 3 octobre 2026, Pixtral Large 25.02 (Bedrock)
-jusqu'au 11 octobre 2026, puis Qwen3 235B.
+jusqu'au 11 octobre 2026, Qwen3 235B (Bedrock) jusqu'au 1er novembre 2026, puis Mistral Large 4.
+Les résultats publiés plus bas datent de l'époque de Qwen3 235B et de Rerank 3.5.
 
 #### Calibrer le juge
 

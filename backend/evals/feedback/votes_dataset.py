@@ -13,7 +13,7 @@ Appelé en arrière-plan après chaque vote (collect_in_background), et en lot p
 backend/evals/feedback/collect.py, qui rattrape les votes que l'arrière-plan a manqués
 (redémarrage du serveur, trace trop lente à arriver, LangSmith indisponible).
 
-Le classement utilise le juge de l'évaluation (Mistral sur Bedrock), pas Claude : le modèle
+Le classement utilise le juge de l'évaluation (Mistral Large 4), pas Claude : le modèle
 qui a répondu ne juge pas ses propres échecs.
 """
 import re
@@ -139,8 +139,8 @@ _judge = None
 def judge_llm():
     global _judge
     if _judge is None:
-        from backend.llm.bedrock import chat_model
-        _judge = chat_model(settings.EVAL_JUDGE_MODEL_ID, max_tokens=200, region=settings.EVAL_JUDGE_REGION)
+        from backend.llm.models import judge_llm as build_judge
+        _judge = build_judge(max_tokens=200)
     return _judge
 
 

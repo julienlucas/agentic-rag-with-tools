@@ -38,8 +38,10 @@ from backend.evals.financebench.langsmith_sync import get_client, load_rows  # n
 
 HUMAN_KEY = "human_correct"
 
-# Juges candidats : (nom court, identifiant Bedrock, région). Tous hors famille Claude.
+# Juges candidats : (nom court, identifiant, région Bedrock). Tous hors famille Claude. Le juge
+# actuel passe par l'API Mistral ; les autres, gardés pour comparer, par Bedrock.
 CANDIDATES = [
+    ("mistral-large-4", settings.EVAL_JUDGE_MODEL_ID, None),
     ("qwen3-235b", "qwen.qwen3-235b-a22b-2507-v1:0", "eu-central-1"),
     ("gpt-oss-120b", "openai.gpt-oss-120b-1:0", "eu-central-1"),
     ("pixtral-large", "eu.mistral.pixtral-large-2502-v1:0", None),
@@ -62,7 +64,14 @@ def _log(msg: str):
 
 def _judges() -> Dict[str, FinanceBenchJudge]:
     from backend.llm.bedrock import chat_model
-    return {name: FinanceBenchJudge(llm=chat_model(model, max_tokens=2000, region=region), model=model)
+    from backend.llm.models import judge_llm
+
+    def llm(model, region):
+        if model == settings.EVAL_JUDGE_MODEL_ID:
+            return judge_llm(max_tokens=2000)
+        return chat_model(model, max_tokens=2000, region=region)
+
+    return {name: FinanceBenchJudge(llm=llm(model, region), model=model)
             for name, model, region in CANDIDATES}
 
 
