@@ -42,7 +42,7 @@ soit **26 questions** :
 Répartition : 17 `domain-relevant` + 7 `novel-generated` + 2 `metrics-generated`, mêlant
 extraction d'information, raisonnement numérique et raisonnement logique.
 
-Les questions vivent **uniquement dans LangSmith** (dataset « agentic-rag · FinanceBench » : question, réponse de
+Les questions vivent **uniquement dans LangSmith** (dataset « agentic-search · FinanceBench » : question, réponse de
 référence, pages et passages de preuve, mots-clés), écrit par `prepare.py` et lu par les expériences.
 
 Les 4 documents sont indexés **dans un seul index** : le système doit retrouver le bon passage
@@ -57,11 +57,11 @@ Les runs antérieurs au 4 septembre 2026 (après-midi) portaient sur les 3 premi
 À 26 questions, l'IC95 de l'accuracy fait ~35 points de large : un écart de 5 points entre deux
 versions n'y est pas mesurable. `--docs extended` prend tous les documents qui portent au moins
 3 questions : **18 documents, 70 questions**. Il s'écrit dans un dataset LangSmith à part,
-« agentic-rag · FinanceBench (extended) », jamais dans « agentic-rag · FinanceBench » (le protocole publié) :
+« agentic-search · FinanceBench (extended) », jamais dans « agentic-search · FinanceBench » (le protocole publié) :
 
 ```bash
 uv run python backend/evals/financebench/prepare.py --docs extended
-uv run python backend/evals/experiment.py --mode both --dataset "agentic-rag · FinanceBench (extended)"
+uv run python backend/evals/experiment.py --mode both --dataset "agentic-search · FinanceBench (extended)"
 ```
 
 La préparation OCRise 14 documents de plus. Coût estimé, pas mesuré : de l'ordre de 2 000 pages,
@@ -75,8 +75,8 @@ Les 150 questions open source portent sur **84 documents** (64 10-K, 8 10-Q, 6 e
 
 | Préréglage | Documents | Questions | Dataset LangSmith |
 |---|---|---|---|
-| `pilot` | les 20 qui portent le plus de questions (dont les 4 du protocole) | 65 sur 74 | « agentic-rag · FinanceBench (pilot 20) » |
-| `all` | les 84 | 139 sur 150 | « agentic-rag · FinanceBench (84 docs) » |
+| `pilot` | les 20 qui portent le plus de questions (dont les 4 du protocole) | 65 sur 74 | « agentic-search · FinanceBench (pilot 20) » |
+| `all` | les 84 | 139 sur 150 | « agentic-search · FinanceBench (84 docs) » |
 
 Les questions retirées ont une preuve sur une page absente du texte indexé (voir ci-dessous).
 
@@ -141,7 +141,7 @@ espace Qdrant : passer la même option `--source` à `experiment.py`.
 ```bash
 uv run python backend/evals/financebench/prepare.py --docs pilot --skip-embeddings  # contrôle, sans embeddings
 uv run python backend/evals/financebench/prepare.py --docs pilot                    # indexation (Cohere Embed v4)
-uv run python backend/evals/experiment.py --mode both --dataset "agentic-rag · FinanceBench (pilot 20)"
+uv run python backend/evals/experiment.py --mode both --dataset "agentic-search · FinanceBench (pilot 20)"
 ```
 
 ## Prérequis
@@ -149,12 +149,10 @@ uv run python backend/evals/experiment.py --mode both --dataset "agentic-rag · 
 Un fichier `.env` à la racine du projet :
 
 ```bash
-MODEL_PROVIDER=direct   # Claude par l'API Anthropic, embeddings et rerank par l'API Cohere
-ANTHROPIC_API_KEY=...
-COHERE_API_KEY=...
-MISTRALAI_API_KEY=...   # juge, et OCR (--source ocr ou --fill ocr)
-AWS_ACCESS_KEY_ID=...   # answer relevancy (Ministral 3 14B sur Bedrock)
+MODEL_PROVIDER=bedrock  # Claude, embeddings, rerank (Cohere 3.5 à Francfort) et juges sur Bedrock
+AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
+MISTRALAI_API_KEY=...   # seulement pour --source ocr ou --fill ocr
 LANGSMITH_API_KEY=...   # optionnel
 ```
 
@@ -185,7 +183,7 @@ détail des étapes : README principal, « Récupérer et indexer le jeu d'éval
 
 | Flag | Effet |
 |---|---|
-| `--dataset NOM` | Dataset LangSmith évalué : « agentic-rag · FinanceBench (pilot 20) », « … (84 docs) »… |
+| `--dataset NOM` | Dataset LangSmith évalué : « agentic-search · FinanceBench (pilot 20) », « … (84 docs) »… |
 | `--mode baseline\|agentic\|both` | Défaut `both` (mesure l'apport de la boucle agentique) |
 | `--ids ID1,ID2` | Seulement ces questions (`financebench_id`), sur l'index du corpus entier : relancer les échecs d'un run pour quelques dizaines de centimes |
 | `--workers N` | Questions en parallèle (défaut 3). **Passer à 1 avec une clé Cohere trial** (~10 req/min) |
@@ -225,16 +223,15 @@ uv run python backend/evals/financebench/prepare.py   # assemble et construit l'
 
 ### Protocole FinanceBench (comparable au chiffre public de Mistral)
 
-Chaque réponse reçoit un verdict ternaire d'un juge LLM, Mistral Large 4 par l'API Mistral
-(`EVAL_JUDGE_MODEL_ID`) : hors famille Claude, il ne note donc pas sa
+Chaque réponse reçoit un verdict ternaire d'un juge LLM, Qwen3 235B sur Bedrock à Francfort
+(`EVAL_JUDGE_MODEL_ID`, `EVAL_JUDGE_REGION`) : hors famille Claude, il ne note donc pas sa
 propre famille. Il est calibré sur annotation humaine (voir « Calibrer le juge » ci-dessous).
 Son prompt suit le protocole FinanceBench : même information que la référence, à la
 formulation, à l'unité et à l'arrondi près.
 
 Historique du juge, dont les verdicts ne se comparent pas d'un juge à l'autre :
 `mistral-large-latest` (API Mistral) jusqu'au 3 octobre 2026, Pixtral Large 25.02 (Bedrock)
-jusqu'au 11 octobre 2026, Qwen3 235B (Bedrock) jusqu'au 1er novembre 2026, puis Mistral Large 4.
-Les résultats publiés plus bas datent de l'époque de Qwen3 235B et de Rerank 3.5.
+jusqu'au 11 octobre 2026, puis Qwen3 235B.
 
 #### Calibrer le juge
 
@@ -376,11 +373,11 @@ raisonnement le système décroche.
 **Uniquement dans LangSmith**, rien en local (le runner refuse de tourner sans `LANGSMITH_API_KEY`) :
 
 
-- **Une expérience par mode** (baseline / agentic) sur le dataset « agentic-rag · FinanceBench » : une ligne par
+- **Une expérience par mode** (baseline / agentic) sur le dataset « agentic-search · FinanceBench » : une ligne par
   question et par répétition (réponse, verdict et raison du juge, F1, faithfulness, recall@k…,
   erreur technique éventuelle en métadonnée `error`), comparables côte à côte dans l'onglet
   « Experiments » ; accuracy, coût et stabilité en métadonnées de l'expérience.
-- **Le résumé du run** (run `run_financebench_eval` du projet `agentic-rag`, tag `eval`) : métriques agrégées par
+- **Le résumé du run** (run `run_financebench_eval` du projet `agentic-search`, tag `eval`) : métriques agrégées par
   mode, deltas, ventilations, et le bloc `cost` : tokens facturés par modèle (callback LangChain sur
   chaque appel, juge compris), unités de recherche Cohere (`billed_units` de chaque réponse
   Rerank), total en dollars et en euros à la grille publique du jour (`cost.py`).

@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     #  - "direct"  : API Anthropic (ANTHROPIC_API_KEY) et API Cohere (COHERE_API_KEY).
     # Les embeddings sont le même modèle des deux côtés (Cohere Embed v4, 1024 dimensions) :
     # changer de fournisseur ne demande pas de réindexer Qdrant.
-    MODEL_PROVIDER: Literal["bedrock", "direct"] = "direct"
+    MODEL_PROVIDER: Literal["bedrock", "direct"] = "bedrock"
     AWS_REGION: str = "eu-west-3"
     ANTHROPIC_API_KEY: Optional[str] = None
 
@@ -54,16 +54,19 @@ class Settings(BaseSettings):
     MISTRALAI_API_KEY: Optional[str] = os.getenv("MISTRALAI_API_KEY")
     MODEL_OCR_ID: str = "mistral-ocr-latest"
 
-    # Évaluation, avec des modèles hors famille Claude (le juge ne doit pas noter les réponses
-    # de sa propre famille), quel que soit MODEL_PROVIDER :
-    #  - juge : Mistral Large 4 par l'API Mistral (MISTRALAI_API_KEY) ;
-    #  - answer relevancy : Ministral 3 14B sur Bedrock, absent d'eu-west-3, appelé en eu-west-1.
+    # Évaluation, sur Bedrock quel que soit MODEL_PROVIDER, avec des modèles hors famille Claude
+    # (le juge ne doit pas noter les réponses de sa propre famille) :
+    #  - juge : Qwen3 235B A22B (2507), absent de Paris, appelé à Francfort. Parmi les modèles
+    #    hors Claude ouverts sur le compte (GPT-5.x/6, Grok, GLM, Kimi : accès refusé au
+    #    11 oct. 2026), avec gpt-oss-120b le plus rigoureux : les deux s'accordent sur 60 des
+    #    65 réponses de l'essai, Pixtral sur 57 ;
+    #  - answer relevancy : Ministral 3 14B, absent d'eu-west-3, appelé en eu-west-1.
     # Historique : mistral-large-latest (API Mistral) jusqu'au 3 oct. 2026, Pixtral Large 25.02
-    # (Bedrock) jusqu'au 11 oct. 2026, Qwen3 235B (Bedrock) jusqu'au 1er nov. 2026, puis
-    # Mistral Large 4, au protocole FinanceBench (experiment_utils.FINANCEBENCH_JUDGE_PROMPT),
-    # à calibrer sur annotation humaine (financebench/annotation.py). Les runs d'un juge ne sont
-    # pas comparables à ceux d'un autre.
-    EVAL_JUDGE_MODEL_ID: str = "mistral-large-4"
+    # (Bedrock) jusqu'au 11 oct. 2026, puis Qwen3 235B, au protocole FinanceBench
+    # (experiment_utils.FINANCEBENCH_JUDGE_PROMPT), à calibrer sur annotation humaine
+    # (financebench/annotation.py). Les runs d'un juge ne sont pas comparables à ceux d'un autre.
+    EVAL_JUDGE_MODEL_ID: str = "qwen.qwen3-235b-a22b-2507-v1:0"
+    EVAL_JUDGE_REGION: Optional[str] = "eu-central-1"  # None = AWS_REGION
     EVAL_RELEVANCY_MODEL_ID: str = "mistral.ministral-3-14b-instruct"
     EVAL_RELEVANCY_REGION: Optional[str] = "eu-west-1"
 
@@ -103,8 +106,7 @@ class Settings(BaseSettings):
 
     # Rerank. Bedrock : Cohere Rerank 3.5 (Bedrock n'a pas la 4), absent de Paris, appelé à
     # Francfort (RERANK_REGION), données en UE. Direct : Cohere Rerank 4 Pro par l'API Cohere.
-    # Bedrock du 11 oct. au 1er nov. 2026 : les runs de cette période (Rerank 3.5) ne sont pas
-    # comparables aux autres (Rerank 4 Pro).
+    # Passage à Bedrock le 11 oct. 2026 : les runs antérieurs (Rerank 4 Pro) ne sont pas comparables.
     COHERE_API_KEY: Optional[str] = None  # MODEL_PROVIDER=direct seulement
     RERANK_REGION: str = "eu-central-1"
 
@@ -198,21 +200,6 @@ class Settings(BaseSettings):
     # Originaux des documents déposés, pour les rouvrir depuis une citation (storage.py).
     # En production : un volume Railway persistant, par exemple /data/documents.
     DOCUMENT_STORAGE_DIR: str = "document_storage"
-    # Ingestion des documents déposés dans l'espace connecté (backend/saas/ingestion.py) : la file
-    # est en base (Document.status), dépilée par une boucle de fond DANS le service web. Pas de
-    # worker séparé : un volume Railway ne s'attache qu'à un service, et l'ingestion lit les
-    # originaux sur ce volume. Nombre de documents traités en parallèle par processus :
-    INGESTION_CONCURRENCY: int = 2
-    # Conversion DOCX / PPTX / ODT / RTF en PDF (citations ouvertes à la page). Sans LibreOffice,
-    # le fichier part tel quel à Mistral OCR et la citation s'ouvre sur le texte de la page.
-    SOFFICE_BIN: str = "soffice"
-
-    # Paiement des packs de crédits (backend/saas/billing.py). Vide = achats désactivés.
-    STRIPE_SECRET_KEY: Optional[str] = None
-    STRIPE_WEBHOOK_SECRET: Optional[str] = None
-    STRIPE_AUTOMATIC_TAX: bool = False  # Stripe Tax : prix TTC, TVA calculée par pays
-    # Adresse publique du frontend (retour de Stripe Checkout). Vide = origine de la requête.
-    FRONTEND_URL: Optional[str] = None
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

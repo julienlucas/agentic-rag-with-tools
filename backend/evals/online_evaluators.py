@@ -1,4 +1,4 @@
-"""Évaluateurs en ligne LangSmith (onglet "Evaluators" du projet agentic-rag).
+"""Évaluateurs en ligne LangSmith (onglet "Evaluators" du projet agentic-search).
 
 Chaque règle note automatiquement les nouvelles traces de production, sans lancer de
 script. Ce script crée les règles, ou les met à jour s'il est relancé (même principe que
@@ -7,13 +7,14 @@ evaluating-ai-agents/evals/online_evaluators.py).
     uv run python backend/evals/online_evaluators.py            # crée / met à jour, actives
     uv run python backend/evals/online_evaluators.py --disable  # crée / met à jour, coupées
 
-Prérequis : ajouter MISTRAL_API_KEY dans LangSmith (Settings → Secrets). Les juges tournent sur
-les serveurs de LangSmith et y cherchent la clé sous ce nom exact (sans le « AI » de
-MISTRALAI_API_KEY du .env) ; le script ne l'envoie jamais.
+Prérequis : ajouter AWS_ACCESS_KEY_ID et AWS_SECRET_ACCESS_KEY dans LangSmith (Settings →
+Secrets), idéalement d'un utilisateur IAM limité à bedrock:InvokeModel. Les juges tournent sur
+les serveurs de LangSmith et y cherchent les clés sous ces noms ; le script ne les envoie jamais.
 
-Juge : Mistral Large 4 par l'API Mistral, le même que l'évaluation FinanceBench, hors famille
-Claude. Historique, verdicts non comparables d'un juge à l'autre : Mistral Large jusqu'au
-11 oct. 2026, puis Claude Sonnet 4.6 sur Bedrock jusqu'au 1er nov. 2026.
+Juge : Claude Sonnet 4.6 sur Bedrock (avant le 11 oct. 2026 : Mistral Large par l'API Mistral,
+dont les verdicts ne sont pas comparables). Choix assumé de tout faire passer par Bedrock : le
+juge est de la même famille que l'agent (Claude), qui risque de favoriser ses propres
+formulations. L'évaluation FinanceBench garde un juge hors famille Claude (Qwen3 235B).
 
 Quatre règles, une par étape clé de l'agent :
 
@@ -35,10 +36,10 @@ if str(ROOT) not in sys.path:
 from backend.config.settings import settings  # noqa: E402  (charge aussi le .env)
 from backend.evals.feedback.votes import TRACE_PROJECT  # noqa: E402
 
-# Préfixe des règles créées par ce script : le nom du projet, pour savoir à quel projet
-# appartient chaque évaluateur dans LangSmith (et retrouver les règles pour les mettre à jour)
-RULE_PREFIX = f"{TRACE_PROJECT} · "
-JUDGE_MODEL = settings.EVAL_JUDGE_MODEL_ID
+# Préfixe des règles créées par ce script (pour les retrouver et les mettre à jour)
+RULE_PREFIX = "[auto] "
+JUDGE_MODEL = "eu.anthropic.claude-sonnet-4-6"  # profil d'inférence « eu. », appelable de Paris
+JUDGE_REGION = "eu-west-3"
 SAMPLING_RATE = 1.0  # toutes les traces : le trafic est faible, ~0,01-0,04 $ par question
 
 TOOL_SELECTION_PROMPT = """Tu évalues une décision d'un agent qui répond à des questions sur des documents.
@@ -117,10 +118,15 @@ _ROOT_QUESTION = 'and(eq(is_root, true), eq(name, "question"))'
 
 
 def serialized_judge() -> dict:
-    """Juge Mistral sérialisé sans la clé : LangSmith la lit dans ses secrets (MISTRAL_API_KEY)."""
+    """
+    Juge Claude (Bedrock) sérialisé sans les clés : la sérialisation ne garde que les noms des
+    secrets (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), que LangSmith lit dans ses secrets.
+    """
+    from langchain_aws import ChatBedrockConverse
     from langchain_core.load import dumpd
-    from langchain_mistralai import ChatMistralAI
-    return dumpd(ChatMistralAI(model=JUDGE_MODEL, temperature=0, api_key="secret-lu-par-langsmith"))
+    return dumpd(ChatBedrockConverse(model=JUDGE_MODEL, region_name=JUDGE_REGION, temperature=0,
+                                     aws_access_key_id="secret-lu-par-langsmith",
+                                     aws_secret_access_key="secret-lu-par-langsmith"))
 
 
 def llm_judge(key: str, description: str, prompt: str, variable_mapping: dict, judge: dict) -> dict:
@@ -235,7 +241,7 @@ def setup_online_evaluators(enabled: bool = True) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Évaluateurs en ligne LangSmith (agentic-rag)")
+    parser = argparse.ArgumentParser(description="Évaluateurs en ligne LangSmith (agentic-search)")
     parser.add_argument("--disable", action="store_true", help="crée ou met à jour les règles, coupées")
     args = parser.parse_args()
     return setup_online_evaluators(enabled=not args.disable)

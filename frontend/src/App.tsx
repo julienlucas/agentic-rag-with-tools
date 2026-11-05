@@ -1,70 +1,40 @@
-import { Navigate, Route, Routes } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
-import { SiteLayout } from "@/components/site/SiteLayout";
+import { ContactWidget } from "@/components/site/ContactWidget";
+import { Navbar } from "@/components/site/Navbar";
+import { Footer } from "@/components/site/Footer";
 import { Hero } from "@/components/sections/Hero";
-import { Evaluation } from "@/components/sections/Evaluation";
-import { Pricing } from "@/components/sections/Pricing";
-import { DemoPage, LegalNoticePage, PrivacyPage, SecurityPage, TermsPage } from "@/components/pages/LegalPages";
+import { Agents } from "@/components/sections/Agents";
+import { Results } from "@/components/sections/Results";
+import { Tools } from "@/components/sections/Tools";
 import { AboutPage } from "@/components/pages/AboutPage";
-import { PricingPage } from "@/components/pages/PricingPage";
-import { ForgotPasswordPage, LoginPage, SignupPage, VerifyEmailPage } from "@/components/auth/AuthPages";
-import { AppLayout, RequireAuth } from "@/components/app/AppLayout";
-import { ChatPage } from "@/components/app/ChatPage";
-import { DocumentsPage } from "@/components/app/DocumentsPage";
-import { CreditsPage } from "@/components/app/CreditsPage";
-import { AccountPage } from "@/components/app/AccountPage";
-import { SessionProvider } from "@/lib/session";
+import { useLenis } from "@/lib/use-lenis";
 
-function HomePage() {
-  return (
-    <>
-      <Hero />
-      <Evaluation />
-      <Pricing />
-    </>
-  );
-}
+// Deux pages seulement : un routage par chemin suffit (Django sert index.html sur les deux).
+const isAbout = window.location.pathname.replace(/\/+$/, "") === "/a-propos";
 
-/*
- * Routes. Le serveur (Django, Vercel) doit renvoyer index.html sur chacune d'elles :
- * /, /a-propos, /tarifs, /demo, /securite, /conditions, /confidentialite, /mentions-legales, /connexion, /inscription, /verifier-email, /mot-de-passe-oublie, /app/*.
- */
 export default function App() {
+  // Smooth scroll inertiel, comme sur Prospable.
+  useLenis();
+
   return (
-    <SessionProvider>
-      <TooltipProvider delayDuration={150}>
-        <Routes>
-          <Route element={<SiteLayout />}>
-            <Route index element={<HomePage />} />
-            <Route path="a-propos" element={<AboutPage />} />
-            <Route path="tarifs" element={<PricingPage />} />
-            <Route path="demo" element={<DemoPage />} />
-            <Route path="securite" element={<SecurityPage />} />
-            <Route path="conditions" element={<TermsPage />} />
-            <Route path="confidentialite" element={<PrivacyPage />} />
-            <Route path="mentions-legales" element={<LegalNoticePage />} />
-          </Route>
-          <Route element={<SiteLayout footer={false} />}>
-            <Route path="connexion" element={<LoginPage />} />
-            <Route path="inscription" element={<SignupPage />} />
-            <Route path="verifier-email" element={<VerifyEmailPage />} />
-            <Route path="mot-de-passe-oublie" element={<ForgotPasswordPage />} />
-          </Route>
-          <Route path="app" element={<RequireAuth />}>
-            <Route element={<AppLayout />}>
-              <Route index element={<Navigate to="/app/chat" replace />} />
-              <Route path="chat" element={<ChatPage />} />
-              <Route path="documents" element={<DocumentsPage />} />
-              <Route path="credits" element={<CreditsPage />} />
-              <Route path="compte" element={<AccountPage />} />
-              <Route path="*" element={<Navigate to="/app/chat" replace />} />
-            </Route>
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-        <Toaster />
-      </TooltipProvider>
-    </SessionProvider>
+    <TooltipProvider delayDuration={150}>
+      <Navbar />
+      <main>
+        {isAbout ? (
+          <AboutPage />
+        ) : (
+          <>
+            <Hero />
+            <Agents />
+            <Results />
+            <Tools />
+          </>
+        )}
+      </main>
+      <Footer />
+      <ContactWidget />
+      <Toaster />
+    </TooltipProvider>
   );
 }

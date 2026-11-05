@@ -38,10 +38,8 @@ from backend.evals.financebench.langsmith_sync import get_client, load_rows  # n
 
 HUMAN_KEY = "human_correct"
 
-# Juges candidats : (nom court, identifiant, région Bedrock). Tous hors famille Claude. Le juge
-# actuel passe par l'API Mistral ; les autres, gardés pour comparer, par Bedrock.
+# Juges candidats : (nom court, identifiant Bedrock, région). Tous hors famille Claude.
 CANDIDATES = [
-    ("mistral-large-4", settings.EVAL_JUDGE_MODEL_ID, None),
     ("qwen3-235b", "qwen.qwen3-235b-a22b-2507-v1:0", "eu-central-1"),
     ("gpt-oss-120b", "openai.gpt-oss-120b-1:0", "eu-central-1"),
     ("pixtral-large", "eu.mistral.pixtral-large-2502-v1:0", None),
@@ -64,14 +62,7 @@ def _log(msg: str):
 
 def _judges() -> Dict[str, FinanceBenchJudge]:
     from backend.llm.bedrock import chat_model
-    from backend.llm.models import judge_llm
-
-    def llm(model, region):
-        if model == settings.EVAL_JUDGE_MODEL_ID:
-            return judge_llm(max_tokens=2000)
-        return chat_model(model, max_tokens=2000, region=region)
-
-    return {name: FinanceBenchJudge(llm=llm(model, region), model=model)
+    return {name: FinanceBenchJudge(llm=chat_model(model, max_tokens=2000, region=region), model=model)
             for name, model, region in CANDIDATES}
 
 
@@ -248,7 +239,7 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("queue", help="Crée la file d'annotation LangSmith")
     q.add_argument("--experiment", required=True, help="Expérience LangSmith (mode agentic) à annoter")
-    q.add_argument("--dataset", default="agentic-rag · FinanceBench (pilot 20)")
+    q.add_argument("--dataset", default="agentic-search · FinanceBench (pilot 20)")
     q.add_argument("--size", type=int, default=30)
     q.add_argument("--only-divergent", action="store_true",
                    help="Seulement les réponses où les juges ne sont pas d'accord (annotation courte)")

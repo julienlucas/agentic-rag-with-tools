@@ -27,12 +27,6 @@ def reasoning_llm():
     return _provider().reasoning_llm()
 
 
-def judge_llm(max_tokens: int):
-    """Juge d'évaluation : par l'API Mistral, quel que soit MODEL_PROVIDER."""
-    from .direct import mistral_chat_model
-    return mistral_chat_model(settings.EVAL_JUDGE_MODEL_ID, max_tokens)
-
-
 def get_embeddings() -> Embeddings:
     return _provider().embeddings()
 

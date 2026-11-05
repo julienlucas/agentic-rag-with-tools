@@ -2,7 +2,6 @@
 import pytest
 from langchain_anthropic import ChatAnthropic
 from langchain_aws import ChatBedrockConverse
-from langchain_mistralai import ChatMistralAI
 
 from backend.config.settings import PROVIDER_DEFAULTS, Settings, settings
 from backend.llm import models
@@ -40,27 +39,6 @@ def test_direct_without_anthropic_key_fails_clearly(provider, monkeypatch):
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", None)
     with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
         models.small_llm(max_tokens=10)
-
-
-def test_direct_rerank_without_cohere_key_fails_clearly(provider, monkeypatch):
-    provider("direct")
-    monkeypatch.setattr(settings, "COHERE_API_KEY", None)
-    with pytest.raises(RuntimeError, match="COHERE_API_KEY"):
-        models.reranker()
-
-
-@pytest.mark.parametrize("name", ["bedrock", "direct"])
-def test_judge_uses_the_mistral_api_whatever_the_provider(provider, monkeypatch, name):
-    provider(name)
-    monkeypatch.setattr(settings, "MISTRALAI_API_KEY", "test-key")
-    judge = models.judge_llm(max_tokens=10)
-    assert isinstance(judge, ChatMistralAI) and judge.model == "mistral-large-4"
-
-
-def test_judge_without_mistral_key_fails_clearly(monkeypatch):
-    monkeypatch.setattr(settings, "MISTRALAI_API_KEY", None)
-    with pytest.raises(RuntimeError, match="MISTRALAI_API_KEY"):
-        models.judge_llm(max_tokens=10)
 
 
 def test_explicit_model_id_overrides_the_provider_default():
