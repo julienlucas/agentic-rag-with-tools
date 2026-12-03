@@ -3,6 +3,7 @@ import os
 import uuid
 
 import django
+import httpx
 import pytest
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "backend.settings")
@@ -163,12 +164,27 @@ class FakeRun:
         self.inputs = {"question": "quel CA ?"}
         self.outputs = {"draft_answer": "42 M€ [1]", "citations": [{"n": 1, "locator": "p.3", "excerpt": "CA"}]} if done else None
         self.end_time = "fin" if done else None
-        self.extra = {"metadata": {"tenant_id": "alice", "documents": ["h1"]}}
+        self.metadata = {"tenant_id": "alice", "documents": ["h1"]}
+
+
+class FakeRuns:
+    def __init__(self, stored):
+        self.stored = stored
+
+    async def retrieve(self, run_id, project_id, selects):
+        from langsmith import NotFoundError
+        assert project_id == "projet"
+        if run_id not in self.stored:
+            raise NotFoundError(run_id, response=httpx.Response(404, request=httpx.Request("GET", "http://ls")), body=None)
+        return self.stored[run_id]
 
 
 class FakeLangSmith:
-    def __init__(self, runs):
-        self.runs, self.examples, self.feedback = runs, [], []
+    def __init__(self, stored):
+        self.runs, self.examples, self.feedback = FakeRuns(stored), [], []
+
+    def read_project(self, project_name):
+        return type("P", (), {"id": "projet"})()
 
     def has_dataset(self, dataset_name):
         return True
@@ -178,12 +194,6 @@ class FakeLangSmith:
 
     def list_examples(self, dataset_id, metadata=None, limit=None):
         return [e for e in self.examples if not metadata or e["metadata"]["run_id"] == metadata["run_id"]]
-
-    def read_run(self, run_id):
-        from langsmith.utils import LangSmithNotFoundError
-        if run_id not in self.runs:
-            raise LangSmithNotFoundError(run_id)
-        return self.runs[run_id]
 
     def create_example(self, dataset_id, source_run_id, **ex):
         self.examples.append(ex)
@@ -216,14 +226,14 @@ def test_add_vote_waits_for_a_complete_trace():
 def test_background_collect_retries_until_the_trace_arrives():
     client = FakeLangSmith({})
     calls = []
-    real_read = client.read_run
+    real_retrieve = client.runs.retrieve
 
-    def read_run(run_id):
+    async def retrieve(run_id, project_id, selects):
         calls.append(run_id)
         if len(calls) == 2:
-            client.runs["r1"] = FakeRun("r1")
-        return real_read(run_id)
+            client.runs.stored["r1"] = FakeRun("r1")
+        return await real_retrieve(run_id, project_id, selects)
 
-    client.read_run = read_run
+    client.runs.retrieve = retrieve
     feedback_dataset._collect_with_retries("r1", 1, None, "", delays=(0, 0, 0), client=client, llm=FakeJudge())
     assert len(calls) == 2 and client.examples[0]["outputs"] == {"answer": "42 M€ [1]"}

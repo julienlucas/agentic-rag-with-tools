@@ -16,6 +16,7 @@ backend/evals/feedback/collect.py, qui rattrape les votes que l'arrière-plan a 
 Le classement utilise le juge de l'évaluation (Mistral sur Bedrock), pas Claude : le modèle
 qui a répondu ne juge pas ses propres échecs.
 """
+import functools
 import re
 import threading
 import time
@@ -24,6 +25,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from backend.config.settings import settings
 from backend.evals.feedback.votes import TRACE_PROJECT
+from backend.utils.langsmith_runs import retrieve_run
 from backend.utils.logging import logger
 
 DATASET = "agentic-search · Retours utilisateurs"
@@ -157,6 +159,11 @@ def classify(llm, question: str, outputs: Dict, comment: Optional[str]) -> Tuple
     return parse_classification(llm.invoke(prompt).content)
 
 
+@functools.cache
+def _trace_project_id(client):
+    return client.read_project(project_name=TRACE_PROJECT).id
+
+
 def add_vote(client, run_id, score: float, comment: Optional[str], voted_at: str,
              llm=None, dataset=None, known: Optional[Set[str]] = None) -> Optional[Dict]:
     """
@@ -164,7 +171,7 @@ def add_vote(client, run_id, score: float, comment: Optional[str], voted_at: str
     `known` : run_id déjà rangés (le lot les charge une fois) ; sinon le dataset est interrogé.
     Lève TraceNotReady si la trace n'est pas encore complète dans LangSmith.
     """
-    from langsmith.utils import LangSmithNotFoundError
+    from langsmith import NotFoundError
 
     run_id = str(run_id)
     dataset = dataset or get_dataset(client)
@@ -175,8 +182,8 @@ def add_vote(client, run_id, score: float, comment: Optional[str], voted_at: str
         return None
 
     try:
-        run = client.read_run(run_id)
-    except LangSmithNotFoundError as e:
+        run = retrieve_run(client, run_id, _trace_project_id(client))
+    except NotFoundError as e:
         raise TraceNotReady(run_id) from e
     question = (run.inputs or {}).get("question", "")
     outputs = run.outputs or {}
@@ -190,7 +197,7 @@ def add_vote(client, run_id, score: float, comment: Optional[str], voted_at: str
         except Exception as e:
             logger.warning(f"Vote {run_id} : classement impossible ({type(e).__name__}: {e})")
 
-    ex = example_from_vote(run_id, question, outputs, (run.extra or {}).get("metadata") or {},
+    ex = example_from_vote(run_id, question, outputs, run.metadata or {},
                            score, comment, voted_at, category, reason)
     client.create_example(dataset_id=dataset.id, source_run_id=run.id, **ex)
     if category:

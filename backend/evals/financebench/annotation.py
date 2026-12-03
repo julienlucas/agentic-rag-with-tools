@@ -35,6 +35,7 @@ if str(ROOT_DIR) not in sys.path:
 from backend.config.settings import settings  # noqa: E402
 from backend.evals.experiment_utils import FinanceBenchJudge, call_with_backoff  # noqa: E402
 from backend.evals.financebench.langsmith_sync import get_client, load_rows  # noqa: E402
+from backend.utils.langsmith_runs import add_runs_to_queue, query_runs, retrieve_run  # noqa: E402
 
 HUMAN_KEY = "human_correct"
 
@@ -90,7 +91,7 @@ def _experiment_answers(client, experiment: str, dataset: str) -> List[Dict]:
     """Réponses d'une expérience, jointes à leur question de référence dans le dataset."""
     rows = {r["id"]: r for r in load_rows(client, dataset)}
     items = []
-    for run in client.list_runs(project_name=experiment, is_root=True):
+    for run in _root_runs(client, experiment):
         ex = client.read_example(run.reference_example_id)
         fid = (ex.metadata or {}).get("financebench_id")
         if fid in rows:
@@ -98,7 +99,12 @@ def _experiment_answers(client, experiment: str, dataset: str) -> List[Dict]:
     return items
 
 
-def add_to_queue(client, queue_id, run_ids, attempts: int = 12, delay: float = 5.0):
+def _root_runs(client, project_name: str) -> List:
+    project = client.read_project(project_name=project_name)
+    return query_runs(client, project.id, min_start_time=project.start_time, is_root=True)
+
+
+def add_to_queue(client, queue_id, run_ids, project_id, attempts: int = 12, delay: float = 5.0):
     """
     Ajoute les runs à la file. LangSmith ingère les runs en différé : ajoutés aussitôt créés,
     ils donnaient un 404. On attend qu'ils soient lisibles, avec des reprises.
@@ -107,8 +113,8 @@ def add_to_queue(client, queue_id, run_ids, attempts: int = 12, delay: float = 5
     for attempt in range(attempts):
         try:
             for run_id in run_ids:
-                client.read_run(run_id)
-            client.add_runs_to_annotation_queue(queue_id, run_ids=run_ids)
+                retrieve_run(client, run_id, project_id)
+            add_runs_to_queue(client, queue_id, run_ids, project_id)
             return
         except Exception as e:
             if attempt == attempts - 1:
@@ -161,7 +167,7 @@ def queue(experiment: str, dataset: str, size: int, seed: int = 0, only_divergen
         value_descriptions={"1": "correcte", "0": "incorrecte"}, is_required=True)]
     q = client.create_annotation_queue(name=f"FinanceBench · juge · {stamp}", description=RUBRIC,
                                        rubric_instructions=RUBRIC, rubric_items=rubric)
-    add_to_queue(client, q.id, run_ids)
+    add_to_queue(client, q.id, run_ids, project.id)
     _log(f"File d'annotation « {q.name} » : {len(run_ids)} réponses (les divergentes d'abord)")
     _log(f"Projet d'annotation : « {project.name} »")
     _log(f'Ensuite : annotation.py agreement --project "{project.name}"')
@@ -169,16 +175,16 @@ def queue(experiment: str, dataset: str, size: int, seed: int = 0, only_divergen
 
 def agreement(project: str):
     client = get_client()
-    runs = list(client.list_runs(project_name=project, is_root=True))
+    runs = _root_runs(client, project)
     human = {}
     for f in client.list_feedback(run_ids=[r.id for r in runs], feedback_key=[HUMAN_KEY]):
-        human[f.run_id] = (f.score == 1, f.comment or "")
+        human[str(f.run_id)] = (f.score == 1, f.comment or "")
     items = []
     for r in runs:
         if r.id not in human:
             continue
         inp = r.inputs or {}
-        items.append({"id": (r.extra or {}).get("metadata", {}).get("financebench_id") or str(r.id),
+        items.append({"id": (r.metadata or {}).get("financebench_id") or str(r.id),
                       "question": inp.get("question", ""), "expected_answer": inp.get("reference_answer", ""),
                       "justification": inp.get("justification", ""),
                       "answer": (r.outputs or {}).get("answer", ""), "human": human[r.id]})
@@ -210,8 +216,8 @@ def export_examples(project: str, max_answer_chars: int = 700):
     import json
     from backend.evals.experiment_utils import JUDGE_EXAMPLES_PATH
     client = get_client()
-    runs = list(client.list_runs(project_name=project, is_root=True))
-    human = {f.run_id: f for f in client.list_feedback(run_ids=[r.id for r in runs], feedback_key=[HUMAN_KEY])}
+    runs = _root_runs(client, project)
+    human = {str(f.run_id): f for f in client.list_feedback(run_ids=[r.id for r in runs], feedback_key=[HUMAN_KEY])}
     examples = []
     for r in runs:
         f = human.get(r.id)
@@ -219,7 +225,7 @@ def export_examples(project: str, max_answer_chars: int = 700):
             continue
         inp, answer = r.inputs or {}, (r.outputs or {}).get("answer", "")
         examples.append({
-            "id": (r.extra or {}).get("metadata", {}).get("financebench_id") or str(r.id),
+            "id": (r.metadata or {}).get("financebench_id") or str(r.id),
             "question": inp.get("question", ""),
             "reference": inp.get("reference_answer", ""),
             "answer": answer if len(answer) <= max_answer_chars else answer[:max_answer_chars] + " […]",

@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
 
 from backend.config.settings import settings  # noqa: E402  (charge aussi le .env)
 from backend.evals.feedback.votes import FEEDBACK_KEY, TRACE_PROJECT  # noqa: E402
+from backend.utils.langsmith_runs import query_runs  # noqa: E402
 
 # Juges en ligne notant le run racine « question » (clés de feedback des règles)
 JUDGE_KEYS = ("faithfulness", "answer_relevance")
@@ -75,11 +76,11 @@ def report(days: int) -> int:
         return 1
     from langsmith import Client
     client = Client(api_key=settings.LANGSMITH_API_KEY)
-    voted = list(client.list_runs(
-        project_name=TRACE_PROJECT, is_root=True,
-        start_time=datetime.now(timezone.utc) - timedelta(days=days),
+    voted = query_runs(
+        client, client.read_project(project_name=TRACE_PROJECT).id, is_root=True,
+        min_start_time=datetime.now(timezone.utc) - timedelta(days=days),
         filter=f'eq(feedback_key, "{FEEDBACK_KEY}")',
-    ))
+    )
     if not voted:
         print(f"Aucune réponse votée sur {days} jour(s).")
         return 0
